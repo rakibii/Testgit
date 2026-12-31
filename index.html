@@ -60,21 +60,21 @@ let perm=null;try{window.claude?.use?.('permissions').then(p=>perm=p,()=>{})}cat
 /* ---------- camera ---------- */
 let stream=null,open=false,world=null;
 const live=()=>stream?.getVideoTracks().some(t=>t.readyState==='live');
+// iPhone shows its motion question only inside a tap, and never together with the camera question
+function askMotion(){try{window.DeviceOrientationEvent?.requestPermission?.().catch(()=>{})}catch{}}
 async function start(){
-  $('msg').textContent='';$('open').disabled=true;
+  $('msg').textContent='Starting the camera. Tap Allow if your phone asks.';const slow=setTimeout(()=>{$('msg').textContent='Still waiting for the camera. On iPhone, open Settings, find Chrome or Safari, turn Camera on, then reload this page.'},9000);$('open').disabled=true;
   try{
     if(!T)throw{name:'Lib'};
-    // iPhone only shows its motion question if it is asked inside the tap
-    const ask=window.DeviceOrientationEvent?.requestPermission;let mo=null;if(ask)try{mo=ask.call(DeviceOrientationEvent).catch(()=>0)}catch{}
     if(perm)try{const c=await perm.state('camera'),m=await perm.state('motion'),want=[['camera',c],['motion',m]].filter(x=>!['granted','unavailable','denied'].includes(x[1])).map(x=>x[0]);if(want.length)await perm.request(want)}catch{}
     if(!navigator.mediaDevices?.getUserMedia)throw{name:'NotAllowedError'};
-    try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}}})}
+    try{stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:'environment'}})}
     catch(e){if(e.name==='NotAllowedError'||e.name==='NotFoundError')throw e;stream=await navigator.mediaDevices.getUserMedia({audio:false,video:true})}
     $('cam').srcObject=stream;$('cam').play().catch(()=>{});
     stream.getVideoTracks()[0].addEventListener('ended',stop);
-    $('start').hidden=true;$('ar').hidden=false;$('gate').hidden=false;open=true;$('note').textContent='Nothing here yet';boot();size();
-  }catch(e){$('msg').textContent=e.name==='NotFoundError'?'No camera was found on this device.':e.name==='Lib'?'The page did not finish loading. Check your connection and reload.':e.name==='NotReadableError'?'Another app is using the camera. Close it and try again.':e.name==='NotAllowedError'?'The camera is blocked. Open this link in Safari or Chrome, not inside another app, and allow the camera for this site in the browser settings.':'The camera could not start ('+(e.name||'unknown error')+'). Reload and try again.'}
-  $('open').disabled=false;
+    $('msg').textContent='';$('start').hidden=true;$('ar').hidden=false;$('cam').play().catch(()=>{});$('gate').hidden=false;open=true;$('note').textContent='Nothing here yet';boot();size();
+  }catch(e){$('msg').textContent=e.name==='NotFoundError'?'No camera was found on this device.':e.name==='Lib'?'The page did not finish loading. Check your connection and reload.':e.name==='NotReadableError'?'Another app is using the camera. Close it and try again.':e.name==='NotAllowedError'?'The camera is blocked. On iPhone, open Settings, find Chrome or Safari and turn Camera on. Then reload this page and tap Allow.':'The camera could not start ('+(e.name||'unknown error')+'). Reload and try again.'}
+  clearTimeout(slow);$('open').disabled=false;
 }
 function stop(){
   open=false;stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;empty();
@@ -90,7 +90,7 @@ async function unlock(code){
   try{return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:raw(file.iv)},key,raw(file.data))))}catch{return null}
 }
 let busy=false;
-$('gate').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;$('go').textContent='Checking';$('err').textContent='';
+$('gate').addEventListener('submit',async e=>{e.preventDefault();if(busy)return;askMotion();busy=true;$('go').textContent='Checking';$('err').textContent='';
   try{const w=await unlock($('code').value.trim().toUpperCase());
     if(!w){$('err').textContent='That code opens nothing.';$('gate').classList.remove('no');void $('gate').offsetWidth;$('gate').classList.add('no');$('code').select()}
     else if(open&&live()){$('code').blur();try{await Promise.race([document.fonts.load('700 148px "Playfair Display"','HAPY'),new Promise(r=>setTimeout(r,2500))])}catch{}if(!open)return void(busy=false);$('gate').hidden=true;$('tools').hidden=false;build(w);say()}
@@ -187,7 +187,7 @@ function blow(){aim();if(!candles.length)return;const c=candles[0].grp.getWorldP
 
 /* ---------- looking and walking ---------- */
 let dev=null,yaw=0,pitch=0,fresh=true,walking=false;const qd=new T.Quaternion(),qy=new T.Quaternion(),up=V(0,1,0),fwd=V(0,0,0),back=new T.Quaternion(-Math.SQRT1_2,0,0,Math.SQRT1_2),z=V(0,0,1),eul=new T.Euler(),qs=new T.Quaternion();
-addEventListener('deviceorientation',e=>{if(e.beta==null||e.gamma==null)return;dev=e});
+addEventListener('deviceorientation',e=>{if(e.beta==null||e.gamma==null)return;if(!dev)fresh=true;dev=e});
 function look(){
   if(dev){const r=Math.PI/180,o=(screen.orientation?.angle??window.orientation??0)*r;eul.set(dev.beta*r,(dev.alpha||0)*r,-dev.gamma*r,'YXZ');qd.setFromEuler(eul).multiply(back).multiply(qs.setFromAxisAngle(z,-o));
     if(fresh){fwd.set(0,0,-1).applyQuaternion(qd);yaw=Math.atan2(fwd.x,-fwd.z);}
@@ -235,7 +235,7 @@ const lift=e=>{if(!down||e.pointerId!==down.id)return;if(cur){cur=null;saveInk()
 gl.addEventListener('pointerup',lift);gl.addEventListener('pointercancel',lift);
 $('walk').addEventListener('pointerdown',e=>{walking=true;$('walk').classList.add('on');try{$('walk').setPointerCapture(e.pointerId)}catch{}});for(const n of['pointerup','pointercancel','lostpointercapture'])$('walk').addEventListener(n,()=>{walking=false;$('walk').classList.remove('on')});
 addEventListener('contextmenu',e=>e.target.id!=='code'&&e.preventDefault());
-$('open').addEventListener('click',start);$('close').addEventListener('click',stop);$('face').addEventListener('click',recentre);$('draw').addEventListener('click',()=>mode(true));$('done').addEventListener('click',()=>mode(false));
+$('open').addEventListener('click',start);$('close').addEventListener('click',stop);$('face').addEventListener('click',()=>{if(!dev)askMotion();recentre()});$('draw').addEventListener('click',()=>mode(true));$('done').addEventListener('click',()=>mode(false));
 $('undo').addEventListener('click',()=>{const s=strokes.pop();if(s){drop(s);saveInk()}});
 let wiped=null;$('wipe').addEventListener('click',()=>{if(!strokes.length)return;if(!wiped){$('wipe').textContent='Clear all?';wiped=setTimeout(()=>{wiped=null;$('wipe').textContent='Clear'},2500);return}clearTimeout(wiped);wiped=null;$('wipe').textContent='Clear';strokes.forEach(drop);strokes=[];saveInk()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){walking=false;if(open)stop()}});
