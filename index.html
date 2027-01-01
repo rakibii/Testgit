@@ -28,7 +28,7 @@ h1{font-size:clamp(34px,9vw,52px);line-height:1.05;font-weight:600;margin:0 0 10
 #ar{position:fixed;inset:0;background:#000;overflow:hidden}#cam,#gl{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}#gl{touch-action:none}
 .top,.bar{position:absolute;left:0;right:0;display:flex;gap:10px;align-items:center;padding:0 14px;pointer-events:none}.top{top:max(14px,env(safe-area-inset-top));justify-content:space-between}.bar{bottom:max(18px,env(safe-area-inset-bottom));justify-content:center}.top>*,.bar>*{pointer-events:auto}
 #ar button{background:#fff;color:#2b1420;padding:0 18px}#ar button.on{background:#ff7a59}
-#note{background:#2b1420;color:#fff;border-radius:22px;padding:10px 18px;font-weight:500;pointer-events:none}
+#ar .btns{display:flex;gap:8px;flex:none}#snd{padding:0 16px}#note{min-width:0;flex:0 1 auto;background:#2b1420;color:#fff;border-radius:22px;padding:10px 18px;font-weight:500;pointer-events:none}
 #gate{position:absolute;left:16px;right:16px;top:calc(max(14px,env(safe-area-inset-top)) + 66px);max-width:380px;margin:auto;background:#ff7a59;border-radius:26px;padding:20px;text-align:center}
 #gate label{display:block;font-size:22px;font-weight:600;margin-bottom:12px}#code{width:100%;height:62px;border-radius:18px;background:#fff;text-align:center;font-size:30px;font-weight:600;letter-spacing:.28em;text-indent:.28em;text-transform:uppercase;-webkit-user-select:text;user-select:text}
 #gate button{width:100%;margin-top:12px;background:#2b1420;color:#fff}#err{margin:10px 0 0;min-height:1.45em;font-weight:500}
@@ -38,7 +38,7 @@ h1{font-size:clamp(34px,9vw,52px);line-height:1.05;font-weight:600;margin:0 0 10
 </style>
 <section id="ar" hidden>
 <video id="cam" playsinline muted autoplay></video><canvas id="gl"></canvas>
-<div class="top"><span id="note" role="status">Nothing here yet</span><button id="close">Close</button></div>
+<div class="top"><span id="note" role="status">Nothing here yet</span><span class="btns"><button id="snd" aria-pressed="true">Sound on</button><button id="close">Close</button></span></div>
 <form id="gate" autocomplete="off"><label for="code">Enter access code</label><input id="code" maxlength="6" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"><button id="go">Reveal</button><p id="err" role="alert"></p></form>
 <div class="bar" id="tools" hidden><button id="walk">Hold to walk</button><button id="draw">Draw</button><button id="face">Recentre</button></div>
 <div class="bar" id="paint" hidden><span id="inks" style="display:flex;gap:8px"></span><button id="undo">Undo</button><button id="wipe">Clear</button><button id="done">Done</button></div>
@@ -62,7 +62,7 @@ let stream=null,open=false,world=null;
 const live=()=>stream?.getVideoTracks().some(t=>t.readyState==='live');
 // iPhone shows its motion question only inside a tap, and never together with the camera question
 function askMotion(){try{window.DeviceOrientationEvent?.requestPermission?.().catch(()=>{})}catch{}}
-async function start(){
+async function start(){audio();try{ac?.resume()}catch{}
   $('msg').textContent='Starting the camera. Tap Allow if your phone asks.';const slow=setTimeout(()=>{$('msg').textContent='Still waiting for the camera. On iPhone, open Settings, find Chrome or Safari, turn Camera on, then reload this page.'},9000);$('open').disabled=true;
   try{
     if(!T)throw{name:'Lib'};
@@ -80,6 +80,16 @@ function stop(){
   open=false;stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null;empty();
   $('ar').hidden=true;$('start').hidden=false;$('code').value='';$('err').textContent='';$('tools').hidden=$('paint').hidden=true;drawing=false;walking=false;$('draw').classList.remove('on');
 }
+
+/* ---------- music: a music box, made with the phone's own sound engine ---------- */
+let ac=null,mg=null,bus=null,sg=null,musicOn=true,loop=0,nt=0,stp=0;
+const BEAT=60/78,PROG=[[261.63,329.63,392],[220,261.63,329.63],[174.61,220,261.63],[196,246.94,293.66]];
+function audio(){if(ac)return;try{ac=new(window.AudioContext||window.webkitAudioContext)();mg=ac.createGain();mg.gain.value=musicOn?1:0;const c=ac.createDynamicsCompressor();mg.connect(c);c.connect(ac.destination);bus=ac.createGain();bus.connect(mg);sg=ac.createGain();sg.connect(mg)}catch{ac=null;$('snd').hidden=true}}
+function pluck(f,t,d,dest,v,sine){const o=ac.createOscillator(),p=ac.createOscillator(),g=ac.createGain(),q=ac.createGain();o.type=sine?'sine':'triangle';p.type='sine';o.frequency.value=f;p.frequency.value=f*2;q.gain.value=.22;g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(v,t+.01);g.gain.exponentialRampToValueAtTime(.0001,t+d);o.connect(g);p.connect(q);q.connect(g);g.connect(dest);o.start(t);p.start(t);o.stop(t+d+.05);p.stop(t+d+.05)}
+function sched(){if(!ac||ac.state==='closed')return;if(nt<ac.currentTime)nt=ac.currentTime+.05;while(nt<ac.currentTime+1.4){const c=PROG[Math.floor(stp/3)%4],k=stp%3;pluck(c[k]*(k==2?2:1),nt,1.6,bus,.05);if(k===0)pluck(c[0]/2,nt,1.8,bus,.07,1);stp++;nt+=BEAT}}
+function startMusic(){if(!ac)return;try{ac.resume()}catch{}clearInterval(loop);stp=0;nt=ac.currentTime+.2;bus.gain.value=1;sched();loop=setInterval(sched,400)}
+function stopMusic(){clearInterval(loop);try{ac?.suspend()}catch{}}
+function birthday(){if(!ac)return;try{ac.resume()}catch{}const N={G4:392,A4:440,B4:493.88,C5:523.25,D5:587.33,E5:659.25,F5:698.46,G5:783.99},L=[['G4',.75],['G4',.25],['A4',1],['G4',1],['C5',1],['B4',2],['G4',.75],['G4',.25],['A4',1],['G4',1],['D5',1],['C5',2],['G4',.75],['G4',.25],['G5',1],['E5',1],['C5',1],['B4',1],['A4',1],['F5',.75],['F5',.25],['E5',1],['C5',1],['D5',1],['C5',2]],b=60/92;let t=ac.currentTime+.4;bus.gain.setTargetAtTime(.25,ac.currentTime,.2);for(const[n,d]of L){pluck(N[n],t,Math.max(1,d*b*1.8),sg,.2);t+=d*b}setTimeout(()=>{try{bus.gain.setTargetAtTime(1,ac.currentTime,.6)}catch{}},(t-ac.currentTime)*1000+500)}
 
 /* ---------- access code: the world file is encrypted, the code is the key ---------- */
 const raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));let file=null;
@@ -174,13 +184,13 @@ let envRT=null,pm=null,vt=null;function room(){pm??=new T.PMREMGenerator(ren);co
 let probe,seen=0;function meter(){try{probe??=Object.assign(document.createElement('canvas'),{width:12,height:16}).getContext('2d',{willReadFrequently:true});probe.drawImage($('cam'),0,0,12,16);const d=probe.getImageData(0,0,12,16).data;let r=0,g=0,b=0;for(let i=0;i<d.length;i+=4){r+=d[i];g+=d[i+1];b+=d[i+2]}const n=d.length/4*255;r/=n;g/=n;b/=n;const l=.3*r+.59*g+.11*b,k=Math.max(l,.08),want=.5+Math.min(1,l*1.5)*.36;ren.toneMappingExposure+=(want-ren.toneMappingExposure)*.3;
   const c=v=>1+(Math.min(1.25,Math.max(.75,v/k))-1)*.45;sun.color.setRGB(c(r),.95*c(g),.87*c(b))}catch{}}
 let softT;function soft(){if(softT)return softT;const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d'),g=x.createRadialGradient(32,32,0,32,32,32);g.addColorStop(0,'#fff');g.addColorStop(.25,'rgba(255,255,255,.7)');g.addColorStop(1,'rgba(255,255,255,0)');x.fillStyle=g;x.fillRect(0,0,64,64);return softT=new T.CanvasTexture(c)}
-function build(w){empty();world=new T.Group();ren.toneMappingExposure=.8;room();
+function build(w){empty();startMusic();world=new T.Group();ren.toneMappingExposure=.8;room();
   w.forEach((o,i)=>{const g=make(o);if(o.shadow){const f=new T.Mesh(new T.PlaneGeometry(9,9),new T.ShadowMaterial({opacity:.34}));f.rotation.x=-Math.PI/2;f.receiveShadow=true;world.add(f);const s=new T.Mesh(new T.PlaneGeometry(2.7,2.7),new T.MeshBasicMaterial({map:soft(),color:'#120b08',transparent:true,opacity:.75,depthWrite:false}));s.rotation.x=-Math.PI/2;s.position.y=.004;g.add(s);candleLight=new T.PointLight('#ff9a45',.8,1.6,2);candleLight.position.set(0,1.55,.05);g.add(candleLight)}g.userData.s=g.scale.x;g.scale.setScalar(.0001);tops.push([g,i*.13]);world.add(g)});
   scene.add(world);born=performance.now();recentre();loadInk()}
 const free=g=>g.traverse(x=>{x.geometry?.dispose?.();x.material?.map&&x.material.map!==softT&&x.material.map!==fT&&!Object.values(tex).includes(x.material.map)&&x.material.map.dispose();x.material?.dispose?.()});
-function empty(){if(world){free(world);scene.remove(world)}world=confetti=candleLight=null;guests=[];tops=[];anims=[];candles=[];out=0;partyAt=0;if(inkBox){free(inkBox);inkBox.clear()}strokes=[];cur=null;ren?.clear()}
+function empty(){stopMusic();if(world){free(world);scene.remove(world)}world=confetti=candleLight=null;guests=[];tops=[];anims=[];candles=[];out=0;partyAt=0;if(inkBox){free(inkBox);inkBox.clear()}strokes=[];cur=null;ren?.clear()}
 function say(t){$('note').textContent=t||(out===0?'Tap to blow out the candles':out<candles.length?`${candles.length-out} candles to go`.replace(/^1 candles/,'1 candle'):'Happy birthday!')}
-function party(){partyAt=performance.now();const N=420,q=['#e0ac55','#e8aaa4','#f6eee0','#e0ac55','#b9535f','#f6d9a8'];confetti=new T.InstancedMesh(new T.PlaneGeometry(.016,.026),new T.MeshStandardMaterial({side:T.DoubleSide,metalness:.75,roughness:.3}),N);confetti.frustumCulled=false;
+function party(){partyAt=performance.now();birthday();const N=420,q=['#e0ac55','#e8aaa4','#f6eee0','#e0ac55','#b9535f','#f6d9a8'];confetti=new T.InstancedMesh(new T.PlaneGeometry(.016,.026),new T.MeshStandardMaterial({side:T.DoubleSide,metalness:.75,roughness:.3}),N);confetti.frustumCulled=false;
   confetti.userData.d=[...Array(N)].map((_,i)=>{const a=Math.random()*6.28,r=.3+Math.random()*3.4;confetti.setColorAt(i,new T.Color(q[i%6]));return[Math.cos(a)*r,Math.random()*5,Math.sin(a)*r-1,.45+Math.random()*.5,Math.random()*6]});world.add(confetti)}
 function blow(){aim();for(const q of guests)if(ray.intersectObject(q.hit).length){say(q.msg);clearTimeout(blow.t);blow.t=setTimeout(()=>say(),3500);return}if(!candles.length)return;const c=candles[0].grp.getWorldPosition(V(0,0,0));c.y-=.3;if(ray.ray.distanceToPoint(c)>.45)return;
   if(out===candles.length){for(const k of candles)k.on=1,k.grp.visible=true;out=0;if(confetti){world.remove(confetti);confetti.geometry.dispose();confetti.material.dispose();confetti.dispose();confetti=null}say();return}
@@ -238,7 +248,8 @@ const lift=e=>{if(!down||e.pointerId!==down.id)return;if(cur){cur=null;saveInk()
 gl.addEventListener('pointerup',lift);gl.addEventListener('pointercancel',lift);
 $('walk').addEventListener('pointerdown',e=>{walking=true;$('walk').classList.add('on');try{$('walk').setPointerCapture(e.pointerId)}catch{}});for(const n of['pointerup','pointercancel','lostpointercapture'])$('walk').addEventListener(n,()=>{walking=false;$('walk').classList.remove('on')});
 addEventListener('contextmenu',e=>e.target.id!=='code'&&e.preventDefault());
-$('open').addEventListener('click',start);$('close').addEventListener('click',stop);$('face').addEventListener('click',()=>{if(!dev)askMotion();recentre()});$('draw').addEventListener('click',()=>mode(true));$('done').addEventListener('click',()=>mode(false));
+$('open').addEventListener('click',start);$('close').addEventListener('click',stop);
+$('snd').addEventListener('click',()=>{musicOn=!musicOn;$('snd').textContent=musicOn?'Sound on':'Sound off';$('snd').setAttribute('aria-pressed',musicOn);try{ac&&mg.gain.setTargetAtTime(musicOn?1:0,ac.currentTime,.05)}catch{}});$('face').addEventListener('click',()=>{if(!dev)askMotion();recentre()});$('draw').addEventListener('click',()=>mode(true));$('done').addEventListener('click',()=>mode(false));
 $('undo').addEventListener('click',()=>{const s=strokes.pop();if(s){drop(s);saveInk()}});
 let wiped=null;$('wipe').addEventListener('click',()=>{if(!strokes.length)return;if(!wiped){$('wipe').textContent='Clear all?';wiped=setTimeout(()=>{wiped=null;$('wipe').textContent='Clear'},2500);return}clearTimeout(wiped);wiped=null;$('wipe').textContent='Clear';strokes.forEach(drop);strokes=[];saveInk()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){walking=false;if(open)stop()}});
